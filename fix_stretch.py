@@ -10,7 +10,7 @@ st.markdown(
             padding: 0 !important;
             margin: 0 !important;
             width: 100vw !important;
-            height: 100vh !important;
+            height: 100dvh !important;
             max-width: 100% !important;
             overflow: hidden !important;
         }
@@ -19,10 +19,9 @@ st.markdown(
         }
         iframe {
             position: fixed !important;
-            top: 0 !important;
-            left: 0 !important;
-            width: 100% !important;
-            height: 100% !important;
+            inset: 0 !important;
+            width: 100vw !important;
+            height: 100dvh !important;
             border: none !important;
             margin: 0 !important;
             padding: 0 !important;
@@ -104,7 +103,7 @@ HTML = """<!DOCTYPE html>
   }
   button:active { transform: scale(0.95); background: rgba(255,255,255,0.25); }
 </style>
-<script src="https://cloudflare.com"></script>
+<script src="https://unpkg.com"></script>
 </head>
 <body>
 <div id="app">
@@ -165,13 +164,14 @@ const LIVERIES = [
   { hull: 0xe2e8f0, accent: 0x64748b, glow: 0x06b6d4 }
 ];
 
-const hullMat = new THREE.MeshStandardMaterial({ color: LIVERIES[0].hull, metalness: 0.65, roughness: 0.35 });
-const accentMat = new THREE.MeshStandardMaterial({ color: LIVERIES[0].accent, metalness: 0.75, roughness: 0.28 });
+const firstLiv = LIVERIES.at(0);
+const hullMat = new THREE.MeshStandardMaterial({ color: firstLiv.hull, metalness: 0.65, roughness: 0.35 });
+const accentMat = new THREE.MeshStandardMaterial({ color: firstLiv.accent, metalness: 0.75, roughness: 0.28 });
 const canopyMat = new THREE.MeshPhysicalMaterial({
   color: 0x0f172a, emissive: 0x1e293b, metalness: 0.9, roughness: 0.08,
   clearcoat: 1.0, transparent: true, opacity: 0.88
 });
-const exhaustMat = new THREE.MeshBasicMaterial({ color: LIVERIES[0].glow });
+const exhaustMat = new THREE.MeshBasicMaterial({ color: firstLiv.glow });
 
 function createWingGeometry(span, rootChord, tipChord, sweepBack, thickness) {
   const shape = new THREE.Shape();
@@ -255,7 +255,7 @@ function buildAircraft(cfg) {
       group.add(fin);
     }
 
-    const offsets = cfg.singleEngine ? [0] : [-0.14 * cfg.w, 0.14 * cfg.w];
+    const offsets = cfg.singleEngine ? Array.of(0) : Array.of(-0.14 * cfg.w, 0.14 * cfg.w);
     offsets.forEach(ox => {
       const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.28, 16), accentMat);
       nozzle.rotation.x = Math.PI / 2;
@@ -285,10 +285,10 @@ const FLEET = [
 ];
 let cam = true, stream = null, si = 0, li = 0;
 let sc = 1.0, ax = 0.35, ay = 0.4, auto = true;
-let activeMesh = buildAircraft(FLEET[0]);
+let activeMesh = buildAircraft(FLEET.at(0));
 scene.add(activeMesh);
 function upd() {
-document.getElementById('nm').textContent = FLEET[si].name;
+document.getElementById('nm').textContent = FLEET.at(si).name;
 document.getElementById('info').textContent = Scale: ${sc.toFixed(1)}x;
 document.getElementById('ab').textContent = auto ? 'Spin: ON' : 'Spin: OFF';
 document.getElementById('cm').textContent = cam ? 'Front' : 'Rear';
@@ -298,13 +298,13 @@ function resetView() { ax = 0.35; ay = 0.4; sc = 1.0; auto = true; upd(); }
 function changeJet(dir) {
 scene.remove(activeMesh);
 si = (si + dir + FLEET.length) % FLEET.length;
-activeMesh = buildAircraft(FLEET[si]);
+activeMesh = buildAircraft(FLEET.at(si));
 scene.add(activeMesh);
 upd();
 }
 function changeLivery() {
 li = (li + 1) % LIVERIES.length;
-const liv = LIVERIES[li];
+const liv = LIVERIES.at(li);
 hullMat.color.setHex(liv.hull);
 accentMat.color.setHex(liv.accent);
 exhaustMat.color.setHex(liv.glow);
@@ -324,22 +324,26 @@ v.style.transform = cam ? 'scaleX(-1)' : 'none';
 let pd = 0, lx = 0, ly = 0, dr = false;
 canvas.addEventListener('touchstart', e => {
 if (e.touches.length === 2) {
-pd = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+const t0 = e.touches.item(0), t1 = e.touches.item(1);
+pd = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
 } else {
-dr = true; lx = e.touches[0].clientX; ly = e.touches[0].clientY;
+const t0 = e.touches.item(0);
+dr = true; lx = t0.clientX; ly = t0.clientY;
 }
 }, { passive: true });
 canvas.addEventListener('touchmove', e => {
 e.preventDefault();
 if (e.touches.length === 2) {
-const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+const t0 = e.touches.item(0), t1 = e.touches.item(1);
+const d = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
 if (pd > 0) setScale(sc * (d / pd));
 pd = d;
 } else if (dr) {
+const t0 = e.touches.item(0);
 auto = false;
-ay += (e.touches[0].clientX - lx) * 0.012;
-ax = Math.max(-1.4, Math.min(1.4, ax + (e.touches[0].clientY - ly) * 0.012));
-lx = e.touches[0].clientX; ly = e.touches[0].clientY;
+ay += (t0.clientX - lx) * 0.012;
+ax = Math.max(-1.4, Math.min(1.4, ax + (t0.clientY - ly) * 0.012));
+lx = t0.clientX; ly = t0.clientY;
 upd();
 }
 }, { passive: false });
@@ -366,13 +370,12 @@ camera.updateProjectionMatrix();
 if (auto && !dr) ay += 0.012;
 activeMesh.rotation.set(ax, ay, 0);
 activeMesh.scale.setScalar(sc);
-exhaustMat.color.setHex(LIVERIES[li].glow).multiplyScalar(0.85 + Math.sin(Date.now() * 0.02) * 0.25);
+exhaustMat.color.setHex(LIVERIES.at(li).glow).multiplyScalar(0.85 + Math.sin(Date.now() * 0.02) * 0.25);
 renderer.render(scene, camera);
 }
 upd();
 startCam();
 animate();
-
 
 
 """
