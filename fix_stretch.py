@@ -1,68 +1,386 @@
-import streamlit as st, streamlit.components.v1 as components
+import streamlit as st
+import streamlit.components.v1 as components
 
 st.set_page_config(layout="wide")
-st.markdown("<style>.block-container{padding:0!important;max-width:100%!important}header,footer,#MainMenu{visibility:hidden}iframe{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;border:none!important}</style>", unsafe_allow_html=True)
 
-HTML = """<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><style>
-*{margin:0;padding:0;box-sizing:border-box;user-select:none;-webkit-user-select:none}html,body{width:100%;height:100%;background:#050a10;overflow:hidden;font-family:-apple-system,sans-serif}
-video,canvas{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
-#hud{position:fixed;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:center;color:#0ff;font-weight:700;font-size:14px;text-shadow:0 0 8px currentColor;z-index:10;pointer-events:none}
-#info{padding:4px 10px;border-radius:16px;border:1px solid currentColor;background:rgba(0,0,0,.65);font-size:12px}
-#pad{position:fixed;bottom:16px;left:12px;right:12px;display:flex;flex-direction:column;gap:8px;z-index:10}
-.row{display:flex;gap:8px}
-button{flex:1;padding:13px 4px;border:1.5px solid #0ff;background:rgba(0,15,25,.78);color:#0ff;font-weight:700;border-radius:12px;font-size:13px;backdrop-filter:blur(4px)}
-button:active{transform:scale(.94);background:rgba(0,255,255,.25)}
-</style></head><body><video id="v" autoplay playsinline muted></video><canvas id="c"></canvas>
-<div id="hud"><span id="nm"></span><span id="info">Size: 105</span></div>
-<div id="pad">
-  <div class="row">
-    <button onclick="sc=Math.max(30,sc-18);upd()">Size −</button>
-    <button onclick="sc=Math.min(290,sc+18);upd()">Size +</button>
-    <button onclick="auto=!auto;upd()" id="ab">Spin: ON</button>
-    <button onclick="ax=.42;ay=0;sc=105;upd()">Reset</button>
+st.markdown("""
+<style>
+  html, body, [data-testid="stAppViewContainer"], .main, .block-container {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
+  }
+  header, footer, #MainMenu, [data-testid="stToolbar"], [data-testid="stDecoration"] {
+    display: none !important;
+  }
+  iframe {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    height: 100dvh !important;
+    border: none !important;
+    z-index: 999999 !important;
+  }
+</style>
+""", unsafe_allow_html=True)
+
+HTML = """<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #050a10;
+    overflow: hidden;
+    font-family: -apple-system, sans-serif;
+  }
+  /* Flex layout guarantees HUD is top, Canvas fills middle, Pad is strictly at bottom */
+  #app {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    width: 100%;
+    height: 100%;
+    padding: 10px;
+    position: relative;
+  }
+  video, canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    z-index: 1;
+  }
+  #hud {
+    position: relative;
+    z-index: 10;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    color: #e2e8f0;
+    font-weight: 700;
+    font-size: 13px;
+    text-shadow: 0 2px 6px rgba(0,0,0,0.85);
+    pointer-events: none;
+  }
+  #info {
+    padding: 4px 10px;
+    border-radius: 14px;
+    border: 1px solid rgba(255,255,255,0.3);
+    background: rgba(15, 23, 42, 0.65);
+    font-size: 11px;
+    backdrop-filter: blur(6px);
+  }
+  #pad {
+    position: relative;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+  }
+  .row { display: flex; gap: 6px; }
+  button {
+    flex: 1;
+    padding: 10px 2px;
+    border: 1px solid rgba(255,255,255,0.35);
+    background: rgba(15, 23, 42, 0.78);
+    color: #f8fafc;
+    font-weight: 600;
+    border-radius: 10px;
+    font-size: 12px;
+    backdrop-filter: blur(6px);
+  }
+  button:active { transform: scale(0.95); background: rgba(255,255,255,0.25); }
+</style>
+<script src="https://cloudflare.com"></script>
+</head>
+<body>
+<div id="app">
+  <video id="v" autoplay playsinline muted></video>
+  <canvas id="c"></canvas>
+
+  <div id="hud">
+    <span id="nm">1. F-22 Raptor</span>
+    <span id="info">Scale: 1.0x</span>
   </div>
-  <div class="row">
-    <button onclick="auto=false;ay-=.35;upd()">◀ Yaw</button>
-    <button onclick="auto=false;ay+=.35;upd()">Yaw ▶</button>
-    <button onclick="ax=Math.max(-1.4,ax-.25);upd()">Tilt ▲</button>
-    <button onclick="ax=Math.min(1.4,ax+.25);upd()">Tilt ▼</button>
-  </div>
-  <div class="row">
-    <button onclick="si=(si+9)%10;upd()">◀ Jet</button>
-    <button onclick="ci=(ci+1)%6;upd()">Color</button>
-    <button onclick="cam=!cam;startCam();upd()">Cam: <span id="cm">Front</span></button>
-    <button onclick="si=(si+1)%10;upd()">Jet ▶</button>
+
+  <div id="pad">
+    <div class="row">
+      <button onclick="setScale(sc - 0.18)">Size −</button>
+      <button onclick="setScale(sc + 0.18)">Size +</button>
+      <button onclick="auto = !auto; upd()" id="ab">Spin: ON</button>
+      <button onclick="resetView()">Reset</button>
+    </div>
+    <div class="row">
+      <button onclick="auto = false; ay -= 0.35">◀ Yaw</button>
+      <button onclick="auto = false; ay += 0.35">Yaw ▶</button>
+      <button onclick="ax = Math.max(-1.4, ax - 0.25)">Tilt ▲</button>
+      <button onclick="ax = Math.min(1.4, ax + 0.25)">Tilt ▼</button>
+    </div>
+    <div class="row">
+      <button onclick="changeJet(-1)">◀ Jet</button>
+      <button onclick="changeLivery()">Livery</button>
+      <button onclick="cam = !cam; startCam(); upd()">Cam: <span id="cm">Front</span></button>
+      <button onclick="changeJet(1)">Jet ▶</button>
+    </div>
   </div>
 </div>
+
 <script>
-const build=(p,e,f,sym)=>{const pts=p.map(a=>[...a]),mp={};sym.forEach(i=>{mp[i]=pts.length;pts.push([-p.at(i).at(0),p.at(i).at(1),p.at(i).at(2)]);});const m=i=>mp[i]??i;return{pts,edges:[...e,...e.map(([a,b])=>[m(a),m(b)])],polys:[...f,...f.map(q=>q.map(m))]};};
-const JP=[[0,.02,-2.1],[0,-.09,-1.45],[0,-.28,-.95],[0,-.24,-.25],[0,-.12,.45],[0,-.05,1.4],[0,.11,-1.35],[0,.14,-.1],[0,.12,1.4],[.24,.01,-1.25],[.38,-.02,-.5],[.42,-.02,.75],[.34,0,1.45],[.22,.12,-.5],[.28,.11,1.45],[1.68,.02,.48],[1.58,.02,.82],[.42,0,.88],[.92,.02,1.45],[.38,.01,1.52],[.58,-.64,1.35],[.48,-.64,1.6],[.36,-.03,1.42]];
-const JE=[[0,1],[1,2],[2,3],[3,4],[4,5],[0,6],[6,7],[7,8],[0,9],[9,10],[10,11],[11,12],[9,6],[10,13],[13,14],[14,12],[13,7],[14,8],[1,9],[2,10],[3,10],[4,11],[5,12],[10,15],[15,16],[16,17],[17,11],[11,18],[18,19],[19,12],[11,20],[20,21],[21,22],[22,12],[5,8]];
-const JF=[[0,1,9],[1,2,10,9],[2,3,10],[3,4,11,10],[4,5,12,11],[10,15,16,17,11],[11,18,19,12],[11,20,21,22,12],[9,10,13,6]],S23=[9,10,11,12,13,14,15,16,17,18,19,20,21,22];
-const mod=(sx,sy,sz,tx=0)=>JP.map(([x,y,z],i)=>[(i===20||i===21?x+tx:x)*sx,y*sy,z*sz]);
-const BP=[[0,.04,-1.25],[0,-.22,-.65],[0,-.16,.15],[0,-.04,.85],[0,.12,-.5],[0,.1,.75],[.38,-.12,-.45],[.45,-.05,.25],[2.2,.04,.55],[2,.04,.78],[1.38,.02,.52],[.78,0,.88],[.38,0,.62]];
-const BE=[[0,1],[1,2],[2,3],[0,4],[4,5],[5,3],[0,6],[1,6],[6,7],[2,7],[6,4],[7,5],[0,8],[8,9],[9,10],[10,11],[11,12],[12,3],[6,10],[7,11],[7,12]],BF=[[0,1,6],[1,2,7,6],[2,3,12,7],[0,6,8,9,10],[6,7,11,10],[7,12,11],[0,4,6]];
-const JETS=[
-  {name:"1. F-22 Raptor",...build(JP,JE,JF,S23)},{name:"2. F-35 Lightning II",...build(mod(.9,1.15,.9,.06),JE,JF,S23)},
-  {name:"3. B-2 Spirit",...build(BP,BE,BF,[6,7,8,9,10,11,12])},{name:"4. B-21 Raider",...build(BP.map(([x,y,z])=>[x*.94,y*.88,z*.86]),BE,BF,[6,7,8,9,10,11,12])},
-  {name:"5. F-15 Eagle",...build(mod(.96,1,.98,-.22),JE,JF,S23)},{name:"6. F-16 Falcon",...build(mod(.84,1.05,.94,-.52),JE,JF,S23)},
-  {name:"7. F/A-18 Hornet",...build(mod(.95,.95,.98,.08),JE,JF,S23)},{name:"8. B-1B Lancer",...build(mod(1.12,.82,1.22,-.52),JE,JF,S23)},
-  {name:"9. AH-64 Apache",...build(mod(.7,1.2,.85,-.4),JE,JF,S23)},{name:"10. A-10 Thunderbolt",...build(mod(1.25,1.05,.88,-.1),JE,JF,S23)}
+// Force parent iframe height to match exact visible viewport so it NEVER overflows
+function fitFrame() {
+  try {
+    if (window.frameElement) {
+      window.frameElement.style.height = window.parent.innerHeight + 'px';
+      window.frameElement.style.width = window.parent.innerWidth + 'px';
+    }
+  } catch (e) {}
+}
+fitFrame();
+window.addEventListener('resize', fitFrame);
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+camera.position.set(0, 0.55, 5.4);
+
+scene.add(new THREE.HemisphereLight(0xdbeafe, 0x334155, 1.1));
+const sunLight = new THREE.DirectionalLight(0xffffff, 2.2);
+sunLight.position.set(4, 7, 5);
+scene.add(sunLight);
+const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.9);
+rimLight.position.set(-5, -2, -4);
+scene.add(rimLight);
+
+const LIVERIES = [
+  { hull: 0x4b5563, accent: 0x374151, glow: 0x38bdf8 },
+  { hull: 0x94a3b8, accent: 0x64748b, glow: 0xf97316 },
+  { hull: 0x18181b, accent: 0x27272a, glow: 0xef4444 },
+  { hull: 0xa89f91, accent: 0x78716c, glow: 0xf59e0b },
+  { hull: 0xe2e8f0, accent: 0x64748b, glow: 0x06b6d4 }
 ];
-const COLS=['#00ffff','#32ff32','#ff00ff','#3b82f6','#ffd700','#ff3b30'],v=document.getElementById('v'),c=document.getElementById('c'),ctx=c.getContext('2d');
-let cam=true,st=null,si=0,ci=0,sc=105,ax=.42,ay=0,auto=true,pd=0,lx=0,ly=0,dr=false;
-function upd(){const col=COLS.at(ci);document.getElementById('nm').textContent=JETS.at(si).name;document.getElementById('info').textContent=`Size: ${Math.round(sc)}`;document.getElementById('ab').textContent=auto?'Spin: ON':'Spin: OFF';document.getElementById('cm').textContent=cam?'Front':'Rear';document.getElementById('hud').style.color=col;document.querySelectorAll('button').forEach(b=>{b.style.color=col;b.style.borderColor=col;});}
-function startCam(){if(st)st.getTracks().forEach(t=>t.stop());navigator.mediaDevices?.getUserMedia({video:{facingMode:cam?'user':'environment'},audio:false}).then(s=>{st=s;v.srcObject=s;v.style.transform=cam?'scaleX(-1)':'none';}).catch(()=>{});}
-upd();startCam();
-c.ontouchstart=e=>{if(e.touches.length===2)pd=Math.hypot(e.touches.item(0).clientX-e.touches.item(1).clientX,e.touches.item(0).clientY-e.touches.item(1).clientY);else{dr=true;lx=e.touches.item(0).clientX;ly=e.touches.item(0).clientY;}};
-c.ontouchmove=e=>{e.preventDefault();if(e.touches.length===2){const d=Math.hypot(e.touches.item(0).clientX-e.touches.item(1).clientX,e.touches.item(0).clientY-e.touches.item(1).clientY);if(pd>0){sc=Math.max(30,Math.min(290,sc*(d/pd)));upd();}pd=d;}else if(dr){auto=false;ay+=(e.touches.item(0).clientX-lx)*.012;ax=Math.max(-1.4,Math.min(1.4,ax+(e.touches.item(0).clientY-ly)*.012));lx=e.touches.item(0).clientX;ly=e.touches.item(0).clientY;upd();}};c.ontouchend=()=>{dr=false;pd=0;};
-function loop(){const W=innerWidth||360,H=innerHeight||640;if(c.width!==W)c.width=W;if(c.height!==H)c.height=H;ctx.clearRect(0,0,W,H);
-if(auto&&!dr)ay+=.014;const col=COLS.at(ci),jet=JETS.at(si),cx=W/2,cy=H*0.42,ca=Math.cos(ax),sa=Math.sin(ax),cb=Math.cos(ay),sb=Math.sin(ay);
-const p2=jet.pts.map(([x,y,z])=>{const y1=y*ca-z*sa,z1=y*sa+z*ca,x2=x*cb+z1*sb,z2=-x*sb+z1*cb,f=4.2/(4.2+z2);return[cx+x2*sc*f,cy+y1*sc*f];});
-ctx.fillStyle=col+'28';jet.polys.forEach(q=>{ctx.beginPath();q.forEach((i,k)=>k?ctx.lineTo(p2.at(i).at(0),p2.at(i).at(1)):ctx.moveTo(p2.at(i).at(0),p2.at(i).at(1)));ctx.closePath();ctx.fill();});
-ctx.strokeStyle=col;ctx.lineWidth=4;ctx.shadowColor=col;ctx.shadowBlur=12;jet.edges.forEach(([a,b])=>{ctx.beginPath();ctx.moveTo(p2.at(a).at(0),p2.at(a).at(1));ctx.lineTo(p2.at(b).at(0),p2.at(b).at(1));ctx.stroke();});
-ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.shadowBlur=0;jet.edges.forEach(([a,b])=>{ctx.beginPath();ctx.moveTo(p2.at(a).at(0),p2.at(a).at(1));ctx.lineTo(p2.at(b).at(0),p2.at(b).at(1));ctx.stroke();});
-requestAnimationFrame(loop);}loop();</script></body></html>"""
 
-components.html(HTML, height=800)
+const hullMat = new THREE.MeshStandardMaterial({ color: LIVERIES.hull, metalness: 0.65, roughness: 0.35 });
+const accentMat = new THREE.MeshStandardMaterial({ color: LIVERIES.accent, metalness: 0.75, roughness: 0.28 });
+const canopyMat = new THREE.MeshPhysicalMaterial({
+  color: 0x0f172a, emissive: 0x1e293b, metalness: 0.9, roughness: 0.08,
+  clearcoat: 1.0, transparent: true, opacity: 0.88
+});
+const exhaustMat = new THREE.MeshBasicMaterial({ color: LIVERIES.glow });
 
+function createWingGeometry(span, rootChord, tipChord, sweepBack, thickness) {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, -rootChord * 0.5);
+  shape.lineTo(span, -tipChord * 0.5 + sweepBack);
+  shape.lineTo(span, tipChord * 0.5 + sweepBack);
+  shape.lineTo(0, rootChord * 0.5);
+  shape.closePath();
+  const geom = new THREE.ExtrudeGeometry(shape, {
+    depth: thickness, bevelEnabled: true,
+    bevelThickness: thickness * 0.4, bevelSize: 0.03, bevelSegments: 2
+  });
+  geom.rotateX(Math.PI / 2);
+  return geom;
+}
+
+function buildAircraft(cfg) {
+  const group = new THREE.Group();
+  if (cfg.type === 'stealth_bomber') {
+    const wingGeom = createWingGeometry(cfg.span, 1.35, 0.25, 0.85, 0.06);
+    const rightWing = new THREE.Mesh(wingGeom, hullMat);
+    const leftWing = new THREE.Mesh(wingGeom, hullMat);
+    leftWing.scale.x = -1;
+    group.add(rightWing, leftWing);
+
+    const pod = new THREE.Mesh(new THREE.SphereGeometry(0.45, 24, 16), hullMat);
+    pod.scale.set(1.1, 0.35, 2.2);
+    pod.position.set(0, 0.04, -0.15);
+    group.add(pod);
+
+    const glass = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 12), canopyMat);
+    glass.scale.set(1.15, 0.32, 1.3);
+    glass.position.set(0, 0.11, -0.52);
+    group.add(glass);
+  } else {
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.24 * cfg.w, 1.2 * cfg.l, 24), accentMat);
+    nose.rotation.x = -Math.PI / 2;
+    nose.scale.set(1.15, 1, 0.72);
+    nose.position.set(0, 0, -1.35 * cfg.l);
+    group.add(nose);
+
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.24 * cfg.w, 0.26 * cfg.w, 1.8 * cfg.l, 24), hullMat);
+    body.rotation.x = Math.PI / 2;
+    body.scale.set(1.25, 1, 0.72);
+    body.position.set(0, 0, 0.1 * cfg.l);
+    group.add(body);
+
+    const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.18 * cfg.w, 20, 16), canopyMat);
+    canopy.scale.set(0.95, 0.75, 2.6 * cfg.l);
+    canopy.position.set(0, 0.16, -0.65 * cfg.l);
+    group.add(canopy);
+
+    const wingGeom = createWingGeometry(cfg.span, 1.15 * cfg.l, 0.28 * cfg.l, cfg.sweep, 0.03);
+    const rWing = new THREE.Mesh(wingGeom, hullMat);
+    rWing.position.set(0.18 * cfg.w, 0.02, 0.15 * cfg.l);
+    const lWing = new THREE.Mesh(wingGeom, hullMat);
+    lWing.scale.x = -1;
+    lWing.position.set(-0.18 * cfg.w, 0.02, 0.15 * cfg.l);
+    group.add(rWing, lWing);
+
+    const stabGeom = createWingGeometry(cfg.span * 0.42, 0.55 * cfg.l, 0.18 * cfg.l, 0.25, 0.02);
+    const rStab = new THREE.Mesh(stabGeom, accentMat);
+    rStab.position.set(0.16 * cfg.w, 0, 0.92 * cfg.l);
+    const lStab = new THREE.Mesh(stabGeom, accentMat);
+    lStab.scale.x = -1;
+    lStab.position.set(-0.16 * cfg.w, 0, 0.92 * cfg.l);
+    group.add(rStab, lStab);
+
+    const finGeom = createWingGeometry(0.55, 0.55 * cfg.l, 0.2 * cfg.l, 0.25, 0.02);
+    if (cfg.twinTail) {
+      [-1, 1].forEach(side => {
+        const fin = new THREE.Mesh(finGeom, accentMat);
+        fin.rotation.z = side * (Math.PI / 2 - cfg.cant);
+        fin.position.set(side * 0.2 * cfg.w, 0.1, 0.78 * cfg.l);
+        group.add(fin);
+      });
+    } else {
+      const fin = new THREE.Mesh(finGeom, accentMat);
+      fin.rotation.z = Math.PI / 2;
+      fin.position.set(0, 0.12, 0.78 * cfg.l);
+      group.add(fin);
+    }
+
+    const offsets = cfg.singleEngine ? : [-0.14 * cfg.w, 0.14 * cfg.w];
+    offsets.forEach(ox => {
+      const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.28, 16), accentMat);
+      nozzle.rotation.x = Math.PI / 2;
+      nozzle.position.set(ox, -0.01, 1.05 * cfg.l);
+
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.45, 16), exhaustMat);
+      flame.rotation.x = Math.PI / 2;
+      flame.position.set(ox, -0.01, 1.32 * cfg.l);
+      group.add(nozzle, flame);
+    });
+  }
+  group.position.y = 0.28;
+  return group;
+}
+
+const FLEET = [
+  { name: "1. F-22 Raptor",       w: 1.05, l: 1.0,  span: 1.45, sweep: 0.48, twinTail: true,  cant: 0.38 },
+  { name: "2. F-35 Lightning II", w: 1.0,  l: 0.92, span: 1.25, sweep: 0.42, twinTail: true,  cant: 0.42, singleEngine: true },
+  { name: "3. B-2 Spirit",        type: "stealth_bomber", span: 2.15 },
+  { name: "4. B-21 Raider",       type: "stealth_bomber", span: 1.85 },
+  { name: "5. F-15 Eagle",        w: 1.02, l: 1.02, span: 1.48, sweep: 0.45, twinTail: true,  cant: 0.04 },
+  { name: "6. F-16 Falcon",       w: 0.85, l: 0.92, span: 1.18, sweep: 0.40, twinTail: false, singleEngine: true },
+{ name: "7. F/A-18 Hornet",     w: 0.95, l: 0.96, span: 1.35, sweep: 0.32, twinTail: true,  cant: 0.32 },
+{ name: "8. B-1B Lancer",       w: 1.1,  l: 1.25, span: 1.85, sweep: 0.75, twinTail: false },
+{ name: "9. Su-57 Felon",        w: 1.12, l: 1.05, span: 1.55, sweep: 0.52, twinTail: true,  cant: 0.45 },
+{ name: "10. A-10 Thunderbolt", w: 1.05, l: 0.95, span: 1.75, sweep: 0.05, twinTail: true,  cant: 0.0 }
+];
+let cam = true, stream = null, si = 0, li = 0;
+let sc = 1.0, ax = 0.35, ay = 0.4, auto = true;
+let activeMesh = buildAircraft(FLEET);
+scene.add(activeMesh);
+function upd() {
+document.getElementById('nm').textContent = FLEET[si].name;
+document.getElementById('info').textContent = Scale: ${sc.toFixed(1)}x;
+document.getElementById('ab').textContent = auto ? 'Spin: ON' : 'Spin: OFF';
+document.getElementById('cm').textContent = cam ? 'Front' : 'Rear';
+}
+function setScale(val) { sc = Math.max(0.35, Math.min(2.4, val)); upd(); }
+function resetView() { ax = 0.35; ay = 0.4; sc = 1.0; auto = true; upd(); }
+function changeJet(dir) {
+scene.remove(activeMesh);
+si = (si + dir + FLEET.length) % FLEET.length;
+activeMesh = buildAircraft(FLEET[si]);
+scene.add(activeMesh);
+upd();
+}
+function changeLivery() {
+li = (li + 1) % LIVERIES.length;
+const liv = LIVERIES[li];
+hullMat.color.setHex(liv.hull);
+accentMat.color.setHex(liv.accent);
+exhaustMat.color.setHex(liv.glow);
+}
+const v = document.getElementById('v');
+function startCam() {
+if (stream) stream.getTracks().forEach(t => t.stop());
+navigator.mediaDevices?.getUserMedia({
+video: { facingMode: cam ? 'user' : 'environment' },
+audio: false
+}).then(s => {
+stream = s;
+v.srcObject = s;
+v.style.transform = cam ? 'scaleX(-1)' : 'none';
+}).catch(() => {});
+}
+let pd = 0, lx = 0, ly = 0, dr = false;
+canvas.addEventListener('touchstart', e => {
+if (e.touches.length === 2) {
+pd = Math.hypot(e.touches.clientX - e.touches.clientX, e.touches.clientY - e.touches.clientY);
+} else {
+dr = true; lx = e.touches.clientX; ly = e.touches.clientY;
+}
+}, { passive: true });
+canvas.addEventListener('touchmove', e => {
+e.preventDefault();
+if (e.touches.length === 2) {
+const d = Math.hypot(e.touches.clientX - e.touches.clientX, e.touches.clientY - e.touches.clientY);
+if (pd > 0) setScale(sc * (d / pd));
+pd = d;
+} else if (dr) {
+auto = false;
+ay += (e.touches.clientX - lx) * 0.012;
+ax = Math.max(-1.4, Math.min(1.4, ax + (e.touches.clientY - ly) * 0.012));
+lx = e.touches.clientX; ly = e.touches.clientY;
+upd();
+}
+}, { passive: false });
+canvas.addEventListener('touchend', () => { dr = false; pd = 0; });
+canvas.addEventListener('mousedown', e => { dr = true; lx = e.clientX; ly = e.clientY; });
+window.addEventListener('mousemove', e => {
+if (!dr) return;
+auto = false;
+ay += (e.clientX - lx) * 0.01;
+ax = Math.max(-1.4, Math.min(1.4, ax + (e.clientY - ly) * 0.01));
+lx = e.clientX; ly = e.clientY;
+upd();
+});
+window.addEventListener('mouseup', () => dr = false);
+function animate() {
+requestAnimationFrame(animate);
+const W = document.body.clientWidth;
+const H = document.body.clientHeight;
+if (canvas.width !== W || canvas.height !== H) {
+renderer.setSize(W, H, false);
+camera.aspect = W / H;
+camera.updateProjectionMatrix();
+}
+if (auto && !dr) ay += 0.012;
+activeMesh.rotation.set(ax, ay, 0);
+activeMesh.scale.setScalar(sc);
+exhaustMat.color.setHex(LIVERIES[li].glow).multiplyScalar(0.85 + Math.sin(Date.now() * 0.02) * 0.25);
+renderer.render(scene, camera);
+}
+upd();
+startCam();
+animate();
+
+
+"""
+components.html(HTML, height=600)
