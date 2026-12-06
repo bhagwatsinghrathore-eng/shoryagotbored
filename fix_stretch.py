@@ -379,4 +379,120 @@ animate();
 
 
 """
+components.html(HTML, height=800, scrolling=False){ name: "8. B-1B Lancer",       w: 1.1,  l: 1.25, span: 1.85, sweep: 0.75, twinTail: false },
+{ name: "9. Su-57 Felon",       w: 1.12, l: 1.05, span: 1.55, sweep: 0.52, twinTail: true,  cant: 0.45 },
+{ name: "10. A-10 Thunderbolt", w: 1.05, l: 0.95, span: 1.75, sweep: 0.05, twinTail: true,  cant: 0.0 }
+];
+let cam = true, stream = null, si = 0, li = 0;
+let sc = 1.0, ax = 0.35, ay = 0.4, auto = true;
+let activeMesh = buildAircraft(FLEET.at(0));
+scene.add(activeMesh);
+function upd() {
+document.getElementById('nm').textContent = FLEET.at(si).name;
+document.getElementById('info').textContent = Scale: ${sc.toFixed(1)}x;
+document.getElementById('btn-spin').textContent = auto ? 'Spin: ON' : 'Spin: OFF';
+document.getElementById('btn-cam').textContent = cam ? 'Cam: Front' : 'Cam: Rear';
+}
+function setScale(val) { sc = Math.max(0.35, Math.min(2.4, val)); upd(); }
+function resetView() { ax = 0.35; ay = 0.4; sc = 1.0; auto = true; upd(); }
+function changeJet(dir) {
+scene.remove(activeMesh);
+si = (si + dir + FLEET.length) % FLEET.length;
+activeMesh = buildAircraft(FLEET.at(si));
+scene.add(activeMesh);
+upd();
+}
+function changeLivery() {
+li = (li + 1) % LIVERIES.length;
+const liv = LIVERIES.at(li);
+hullMat.color.setHex(liv.hull);
+accentMat.color.setHex(liv.accent);
+exhaustMat.color.setHex(liv.glow);
+}
+const v = document.getElementById('v');
+function startCam() {
+if (stream) stream.getTracks().forEach(t => t.stop());
+navigator.mediaDevices?.getUserMedia({
+video: { facingMode: cam ? 'user' : 'environment' },
+audio: false
+}).then(s => {
+stream = s;
+v.srcObject = s;
+v.style.transform = cam ? 'scaleX(-1)' : 'none';
+}).catch(() => {});
+}
+// Wire all buttons directly
+document.getElementById('btn-dec').addEventListener('click', () => setScale(sc - 0.18));
+document.getElementById('btn-inc').addEventListener('click', () => setScale(sc + 0.18));
+document.getElementById('btn-spin').addEventListener('click', () => { auto = !auto; upd(); });
+document.getElementById('btn-rst').addEventListener('click', resetView);
+document.getElementById('btn-yl').addEventListener('click', () => { auto = false; ay -= 0.35; });
+document.getElementById('btn-yr').addEventListener('click', () => { auto = false; ay += 0.35; });
+document.getElementById('btn-tu').addEventListener('click', () => { ax = Math.max(-1.4, ax - 0.25); });
+document.getElementById('btn-td').addEventListener('click', () => { ax = Math.min(1.4, ax + 0.25); });
+document.getElementById('btn-prev').addEventListener('click', () => changeJet(-1));
+document.getElementById('btn-next').addEventListener('click', () => changeJet(1));
+document.getElementById('btn-liv').addEventListener('click', changeLivery);
+document.getElementById('btn-cam').addEventListener('click', () => { cam = !cam; startCam(); upd(); });
+// Touch and mouse drag controls
+let pd = 0, lx = 0, ly = 0, dr = false;
+canvas.addEventListener('touchstart', e => {
+if (e.touches.length === 2) {
+const t0 = e.touches.item(0), t1 = e.touches.item(1);
+pd = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+} else {
+const t0 = e.touches.item(0);
+dr = true; lx = t0.clientX; ly = t0.clientY;
+}
+}, { passive: true });
+canvas.addEventListener('touchmove', e => {
+e.preventDefault();
+if (e.touches.length === 2) {
+const t0 = e.touches.item(0), t1 = e.touches.item(1);
+const d = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+if (pd > 0) setScale(sc * (d / pd));
+pd = d;
+} else if (dr) {
+const t0 = e.touches.item(0);
+auto = false;
+ay += (t0.clientX - lx) * 0.012;
+ax = Math.max(-1.4, Math.min(1.4, ax + (t0.clientY - ly) * 0.012));
+lx = t0.clientX; ly = t0.clientY;
+upd();
+}
+}, { passive: false });
+canvas.addEventListener('touchend', () => { dr = false; pd = 0; });
+canvas.addEventListener('mousedown', e => { dr = true; lx = e.clientX; ly = e.clientY; });
+window.addEventListener('mousemove', e => {
+if (!dr) return;
+auto = false;
+ay += (e.clientX - lx) * 0.01;
+ax = Math.max(-1.4, Math.min(1.4, ax + (e.clientY - ly) * 0.01));
+lx = e.clientX; ly = e.clientY;
+upd();
+});
+window.addEventListener('mouseup', () => dr = false);
+function animate() {
+requestAnimationFrame(animate);
+const W = document.body.clientWidth;
+const H = document.body.clientHeight;
+if (W > 0 && H > 0 && (canvas.width !== W || canvas.height !== H)) {
+renderer.setSize(W, H, false);
+camera.aspect = W / H;
+camera.updateProjectionMatrix();
+}
+if (auto && !dr) ay += 0.012;
+activeMesh.rotation.set(ax, ay, 0);
+activeMesh.scale.setScalar(sc);
+exhaustMat.color.setHex(LIVERIES.at(li).glow).multiplyScalar(0.85 + Math.sin(Date.now() * 0.02) * 0.25);
+renderer.render(scene, camera);
+}
+upd();
+startCam();
+animate();
+});
+
+
+
+"""
 components.html(HTML, height=800, scrolling=False)
