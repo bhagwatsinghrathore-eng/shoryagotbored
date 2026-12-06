@@ -3,29 +3,34 @@ import streamlit.components.v1 as components
 
 st.set_page_config(layout="wide")
 
-st.markdown("""
-<style>
-  html, body, [data-testid="stAppViewContainer"], .main, .block-container {
-    padding: 0 !important;
-    margin: 0 !important;
-    max-width: 100% !important;
-    overflow: hidden !important;
-  }
-  header, footer, #MainMenu, [data-testid="stToolbar"], [data-testid="stDecoration"] {
-    display: none !important;
-  }
-  iframe {
-    position: fixed !important;
-    top: 0 !important;
-    left: 0 !important;
-    width: 100vw !important;
-    height: 100vh !important;
-    height: 100dvh !important;
-    border: none !important;
-    z-index: 999999 !important;
-  }
-</style>
-""", unsafe_allow_html=True)
+st.markdown(
+    """
+    <style>
+        html, body, [data-testid="stAppViewContainer"], [data-testid="stMain"], .main, .block-container {
+            padding: 0 !important;
+            margin: 0 !important;
+            width: 100vw !important;
+            height: 100vh !important;
+            max-width: 100% !important;
+            overflow: hidden !important;
+        }
+        header, footer, #MainMenu, [data-testid="stToolbar"], [data-testid="stDecoration"] {
+            display: none !important;
+        }
+        iframe {
+            position: fixed !important;
+            top: 0 !important;
+            left: 0 !important;
+            width: 100% !important;
+            height: 100% !important;
+            border: none !important;
+            margin: 0 !important;
+            padding: 0 !important;
+        }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 HTML = """<!DOCTYPE html>
 <html>
@@ -40,14 +45,13 @@ HTML = """<!DOCTYPE html>
     overflow: hidden;
     font-family: -apple-system, sans-serif;
   }
-  /* Flex layout guarantees HUD is top, Canvas fills middle, Pad is strictly at bottom */
   #app {
     display: flex;
     flex-direction: column;
     justify-content: space-between;
     width: 100%;
     height: 100%;
-    padding: 10px;
+    padding: 12px;
     position: relative;
   }
   video, canvas {
@@ -66,7 +70,7 @@ HTML = """<!DOCTYPE html>
     align-items: center;
     color: #e2e8f0;
     font-weight: 700;
-    font-size: 13px;
+    font-size: 14px;
     text-shadow: 0 2px 6px rgba(0,0,0,0.85);
     pointer-events: none;
   }
@@ -75,7 +79,7 @@ HTML = """<!DOCTYPE html>
     border-radius: 14px;
     border: 1px solid rgba(255,255,255,0.3);
     background: rgba(15, 23, 42, 0.65);
-    font-size: 11px;
+    font-size: 12px;
     backdrop-filter: blur(6px);
   }
   #pad {
@@ -135,18 +139,6 @@ HTML = """<!DOCTYPE html>
 </div>
 
 <script>
-// Force parent iframe height to match exact visible viewport so it NEVER overflows
-function fitFrame() {
-  try {
-    if (window.frameElement) {
-      window.frameElement.style.height = window.parent.innerHeight + 'px';
-      window.frameElement.style.width = window.parent.innerWidth + 'px';
-    }
-  } catch (e) {}
-}
-fitFrame();
-window.addEventListener('resize', fitFrame);
-
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -173,13 +165,13 @@ const LIVERIES = [
   { hull: 0xe2e8f0, accent: 0x64748b, glow: 0x06b6d4 }
 ];
 
-const hullMat = new THREE.MeshStandardMaterial({ color: LIVERIES.hull, metalness: 0.65, roughness: 0.35 });
-const accentMat = new THREE.MeshStandardMaterial({ color: LIVERIES.accent, metalness: 0.75, roughness: 0.28 });
+const hullMat = new THREE.MeshStandardMaterial({ color: LIVERIES[0].hull, metalness: 0.65, roughness: 0.35 });
+const accentMat = new THREE.MeshStandardMaterial({ color: LIVERIES[0].accent, metalness: 0.75, roughness: 0.28 });
 const canopyMat = new THREE.MeshPhysicalMaterial({
   color: 0x0f172a, emissive: 0x1e293b, metalness: 0.9, roughness: 0.08,
   clearcoat: 1.0, transparent: true, opacity: 0.88
 });
-const exhaustMat = new THREE.MeshBasicMaterial({ color: LIVERIES.glow });
+const exhaustMat = new THREE.MeshBasicMaterial({ color: LIVERIES[0].glow });
 
 function createWingGeometry(span, rootChord, tipChord, sweepBack, thickness) {
   const shape = new THREE.Shape();
@@ -263,7 +255,7 @@ function buildAircraft(cfg) {
       group.add(fin);
     }
 
-    const offsets = cfg.singleEngine ? : [-0.14 * cfg.w, 0.14 * cfg.w];
+    const offsets = cfg.singleEngine ? [0] : [-0.14 * cfg.w, 0.14 * cfg.w];
     offsets.forEach(ox => {
       const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.28, 16), accentMat);
       nozzle.rotation.x = Math.PI / 2;
@@ -286,14 +278,14 @@ const FLEET = [
   { name: "4. B-21 Raider",       type: "stealth_bomber", span: 1.85 },
   { name: "5. F-15 Eagle",        w: 1.02, l: 1.02, span: 1.48, sweep: 0.45, twinTail: true,  cant: 0.04 },
   { name: "6. F-16 Falcon",       w: 0.85, l: 0.92, span: 1.18, sweep: 0.40, twinTail: false, singleEngine: true },
-{ name: "7. F/A-18 Hornet",     w: 0.95, l: 0.96, span: 1.35, sweep: 0.32, twinTail: true,  cant: 0.32 },
-{ name: "8. B-1B Lancer",       w: 1.1,  l: 1.25, span: 1.85, sweep: 0.75, twinTail: false },
+  { name: "7. F/A-18 Hornet",     w: 0.95, l: 0.96, span: 1.35, sweep: 0.32, twinTail: true,  cant: 0.32 },
+  { name: "8. B-1B Lancer",       w: 1.1,  l: 1.25, span: 1.85, sweep: 0.75, twinTail: false },
 { name: "9. Su-57 Felon",        w: 1.12, l: 1.05, span: 1.55, sweep: 0.52, twinTail: true,  cant: 0.45 },
 { name: "10. A-10 Thunderbolt", w: 1.05, l: 0.95, span: 1.75, sweep: 0.05, twinTail: true,  cant: 0.0 }
 ];
 let cam = true, stream = null, si = 0, li = 0;
 let sc = 1.0, ax = 0.35, ay = 0.4, auto = true;
-let activeMesh = buildAircraft(FLEET);
+let activeMesh = buildAircraft(FLEET[0]);
 scene.add(activeMesh);
 function upd() {
 document.getElementById('nm').textContent = FLEET[si].name;
@@ -332,22 +324,22 @@ v.style.transform = cam ? 'scaleX(-1)' : 'none';
 let pd = 0, lx = 0, ly = 0, dr = false;
 canvas.addEventListener('touchstart', e => {
 if (e.touches.length === 2) {
-pd = Math.hypot(e.touches.clientX - e.touches.clientX, e.touches.clientY - e.touches.clientY);
+pd = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
 } else {
-dr = true; lx = e.touches.clientX; ly = e.touches.clientY;
+dr = true; lx = e.touches[0].clientX; ly = e.touches[0].clientY;
 }
 }, { passive: true });
 canvas.addEventListener('touchmove', e => {
 e.preventDefault();
 if (e.touches.length === 2) {
-const d = Math.hypot(e.touches.clientX - e.touches.clientX, e.touches.clientY - e.touches.clientY);
+const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
 if (pd > 0) setScale(sc * (d / pd));
 pd = d;
 } else if (dr) {
 auto = false;
-ay += (e.touches.clientX - lx) * 0.012;
-ax = Math.max(-1.4, Math.min(1.4, ax + (e.touches.clientY - ly) * 0.012));
-lx = e.touches.clientX; ly = e.touches.clientY;
+ay += (e.touches[0].clientX - lx) * 0.012;
+ax = Math.max(-1.4, Math.min(1.4, ax + (e.touches[0].clientY - ly) * 0.012));
+lx = e.touches[0].clientX; ly = e.touches[0].clientY;
 upd();
 }
 }, { passive: false });
@@ -366,7 +358,7 @@ function animate() {
 requestAnimationFrame(animate);
 const W = document.body.clientWidth;
 const H = document.body.clientHeight;
-if (canvas.width !== W || canvas.height !== H) {
+if (W > 0 && H > 0 && (canvas.width !== W || canvas.height !== H)) {
 renderer.setSize(W, H, false);
 camera.aspect = W / H;
 camera.updateProjectionMatrix();
@@ -382,5 +374,6 @@ startCam();
 animate();
 
 
+
 """
-components.html(HTML, height=600)
+components.html(HTML, height=800, scrolling=False)
