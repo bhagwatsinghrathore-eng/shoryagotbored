@@ -101,10 +101,13 @@ HTML = r"""<!DOCTYPE html>
     display: flex;
     align-items: center;
     justify-content: center;
+    padding: 24px;
     color: #e2e8f0;
-    font-size: 15px;
-    background: rgba(2, 6, 12, 0.72);
+    font-size: 14px;
+    text-align: center;
+    background: rgba(2, 6, 12, 0.78);
     backdrop-filter: blur(8px);
+    white-space: pre-wrap;
   }
 
   #pad {
@@ -121,7 +124,7 @@ HTML = r"""<!DOCTYPE html>
     gap: 6px;
   }
 
-  button {
+  button, label {
     flex: 1;
     padding: 10px 2px;
     border: 1px solid rgba(255,255,255,0.35);
@@ -130,12 +133,18 @@ HTML = r"""<!DOCTYPE html>
     font-weight: 600;
     border-radius: 10px;
     font-size: 12px;
+    text-align: center;
     backdrop-filter: blur(6px);
+    cursor: pointer;
   }
 
   button:active {
     transform: scale(0.95);
     background: rgba(255,255,255,0.25);
+  }
+
+  #fileInput {
+    display: none;
   }
 </style>
 
@@ -157,7 +166,7 @@ HTML = r"""<!DOCTYPE html>
   <div id="loader">Loading realistic 3D aircraft…</div>
 
   <div id="hud">
-    <span id="nm">Stealth Fighter</span>
+    <span id="nm">Aircraft</span>
     <span id="info">Scale: 1.0x</span>
   </div>
 
@@ -181,6 +190,11 @@ HTML = r"""<!DOCTYPE html>
       <button id="btn-cam">Cam: Front</button>
       <button id="btn-next">Aircraft ▶</button>
     </div>
+
+    <div class="row">
+      <label for="fileInput">Load Your .glb</label>
+      <input id="fileInput" type="file" accept=".glb,.gltf">
+    </div>
   </div>
 </div>
 
@@ -195,6 +209,7 @@ const nameElement = document.getElementById('nm');
 const infoElement = document.getElementById('info');
 const spinButton = document.getElementById('btn-spin');
 const cameraButton = document.getElementById('btn-cam');
+const fileInput = document.getElementById('fileInput');
 
 const renderer = new THREE.WebGLRenderer({
   canvas,
@@ -230,15 +245,11 @@ scene.add(rimLight);
 const AIRCRAFT = [
   {
     name: 'Stealth Fighter',
-    url: 'https://tevy.dev/models/stealth-fighter/v1/lod0.glb',
-    targetSize: 3.4,
-    cameraDistance: 5.6
+    url: 'https://tevy.dev/models/stealth-fighter/v1/lod0.glb'
   },
   {
     name: 'Delta-Wing Fighter',
-    url: 'https://tevy.dev/models/delta-fighter/v1/lod0.glb',
-    targetSize: 3.4,
-    cameraDistance: 5.6
+    url: 'https://tevy.dev/models/delta-fighter/v1/lod0.glb'
   }
 ];
 
@@ -252,6 +263,15 @@ let cam = true;
 let stream = null;
 
 const gltfLoader = new GLTFLoader();
+
+function showMessage(message) {
+  loaderOverlay.style.display = 'flex';
+  loaderOverlay.textContent = message;
+}
+
+function hideLoader() {
+  loaderOverlay.style.display = 'none';
+}
 
 function clearModel() {
   if (!currentModel) return;
@@ -273,71 +293,102 @@ function clearModel() {
   currentModel = null;
 }
 
-async function loadAircraft(index) {
-  loaderOverlay.style.display = 'flex';
-  loaderOverlay.textContent = 'Loading realistic 3D aircraft…';
+function prepareModel(model, targetSize = 3.4) {
+  const box = new THREE.Box3().setFromObject(model);
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+
+  box.getSize(size);
+  box.getCenter(center);
+
+  const largestDimension = Math.max(size.x, size.y, size.z);
+
+  if (largestDimension <= 0) {
+    throw new Error('Model has no visible geometry.');
+  }
+
+  const normalizedScale = targetSize / largestDimension;
+
+  model.scale.setScalar(normalizedScale);
+  model.position.sub(center.clone().multiplyScalar(normalizedScale));
+  model.position.y += 0.25;
+
+  model.traverse(child => {
+    if (!child.isMesh) return;
+
+    const materials = Array.isArray(child.material)
+      ? child.material
+      : [child.material];
+
+    materials.forEach(material => {
+      if (!material) return;
+
+      material.envMapIntensity = 1.25;
+
+      if ('metalness' in material) {
+        material.metalness = Math.min(material.metalness, 0.85);
+      }
+
+      if ('roughness' in material) {
+        material.roughness = Math.max(material.roughness, 0.28);
+      }
+
+      material.needsUpdate = true;
+    });
+  });
+
+  return model;
+}
+
+async function loadFromUrl(url, label) {
+  showMessage(`Loading ${label}…`);
 
   clearModel();
 
-  const config = AIRCRAFT[index];
-
   try {
-    const gltf = await gltfLoader.loadAsync(config.url);
-    const model = gltf.scene;
-
-    const box = new THREE.Box3().setFromObject(model);
-    const size = new THREE.Vector3();
-    const center = new THREE.Vector3();
-
-    box.getSize(size);
-    box.getCenter(center);
-
-    const largestDimension = Math.max(size.x, size.y, size.z);
-    const normalizedScale = config.targetSize / largestDimension;
-
-    model.scale.setScalar(normalizedScale);
-    model.position.sub(center.multiplyScalar(normalizedScale));
-    model.position.y += 0.25;
-
-    model.traverse(child => {
-      if (!child.isMesh) return;
-
-      child.castShadow = false;
-      child.receiveShadow = false;
-
-      const materials = Array.isArray(child.material)
-        ? child.material
-        : [child.material];
-
-      materials.forEach(material => {
-        if (!material) return;
-
-        material.envMapIntensity = 1.25;
-
-        if ('metalness' in material) {
-          material.metalness = Math.min(material.metalness, 0.85);
-        }
-
-        if ('roughness' in material) {
-          material.roughness = Math.max(material.roughness, 0.28);
-        }
-
-        material.needsUpdate = true;
-      });
-    });
+    const gltf = await gltfLoader.loadAsync(url);
+    const model = prepareModel(gltf.scene);
 
     currentModel = model;
     scene.add(model);
 
-    camera.position.set(0, 0.55, config.cameraDistance);
-    camera.lookAt(0, 0.25, 0);
+    nameElement.textContent = label;
+    hideLoader();
 
-    nameElement.textContent = config.name;
-    loaderOverlay.style.display = 'none';
+  } catch (directError) {
+    console.error('Direct load failed:', directError);
 
-  } catch (error) {
-    console.error(error);
-    loaderOverlay.textContent = 'Could not load aircraft model. Check internet connection.';
+    const proxyUrl = 'https://api.allorigins.win/raw?url=' + encodeURIComponent(url);
+
+    try {
+      showMessage(`Direct load blocked. Trying CORS proxy for ${label}…`);
+
+      const response = await fetch(proxyUrl);
+
+      if (!response.ok) {
+        throw new Error(`Proxy returned ${response.status}`);
+      }
+
+      const arrayBuffer = await response.arrayBuffer();
+      const gltf = await gltfLoader.parseAsync(arrayBuffer, '');
+      const model = prepareModel(gltf.scene);
+
+      currentModel = model;
+      scene.add(model);
+
+      nameElement.textContent = label;
+      hideLoader();
+
+    } catch (proxyError) {
+      console.error('Proxy load failed:', proxyError);
+
+      showMessage(
+        'Could not load hosted model.\n\n' +
+        'Direct error:\n' + (directError?.message || String(directError)) +
+        '\n\nProxy error:\n' + (proxyError?.message || String(proxyError)) +
+        '\n\nUse “Load Your .glb” to open a downloaded fighter-jet model instead.'
+      );
+    }
   }
 }
 
@@ -362,8 +413,19 @@ function resetView() {
 
 function changeAircraft(direction) {
   currentIndex = (currentIndex + direction + AIRCRAFT.length) % AIRCRAFT.length;
-  loadAircraft(currentIndex);
+  loadFromUrl(AIRCRAFT[currentIndex].url, AIRCRAFT[currentIndex].name);
 }
+
+fileInput.addEventListener('change', event => {
+  const file = event.target.files?.[0];
+
+  if (!file) return;
+
+  const url = URL.createObjectURL(file);
+  const name = file.name.replace(/\.(glb|gltf)$/i, '');
+
+  loadFromUrl(url, name);
+});
 
 const video = document.getElementById('v');
 
@@ -381,7 +443,9 @@ function startCamera() {
     stream = newStream;
     video.srcObject = newStream;
     video.style.transform = cam ? 'scaleX(-1)' : 'none';
-  }).catch(() => {});
+  }).catch(error => {
+    console.error(error);
+  });
 }
 
 document.getElementById('btn-dec').addEventListener('click', () => setScale(modelScale - 0.18));
@@ -534,7 +598,7 @@ function animate() {
 
 updateHUD();
 startCamera();
-loadAircraft(currentIndex);
+loadFromUrl(AIRCRAFT[0].url, AIRCRAFT[0].name);
 animate();
 </script>
 </body>
