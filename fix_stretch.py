@@ -163,7 +163,7 @@ HTML = r"""<!DOCTYPE html>
   <video id="v" autoplay playsinline muted></video>
   <canvas id="c"></canvas>
 
-  <div id="loader">Loading realistic 3D aircraft…</div>
+  <div id="loader">Loading 3D aircraft…</div>
 
   <div id="hud">
     <span id="nm">Aircraft</span>
@@ -186,13 +186,12 @@ HTML = r"""<!DOCTYPE html>
     </div>
 
     <div class="row">
-      <button id="btn-prev">◀ Aircraft</button>
+      <button id="btn-test">Load Test Aircraft</button>
       <button id="btn-cam">Cam: Front</button>
-      <button id="btn-next">Aircraft ▶</button>
     </div>
 
     <div class="row">
-      <label for="fileInput">Load Your .glb</label>
+      <label for="fileInput">Upload Fighter Jet .glb</label>
       <input id="fileInput" type="file" accept=".glb,.gltf">
     </div>
   </div>
@@ -210,6 +209,9 @@ const infoElement = document.getElementById('info');
 const spinButton = document.getElementById('btn-spin');
 const cameraButton = document.getElementById('btn-cam');
 const fileInput = document.getElementById('fileInput');
+
+const TEST_MODEL_URL =
+  'https://raw.githubusercontent.com/visgl/deck.gl-data/master/examples/scenegraph-layer/airplane.glb';
 
 const renderer = new THREE.WebGLRenderer({
   canvas,
@@ -242,18 +244,6 @@ const rimLight = new THREE.DirectionalLight(0x7dd3fc, 1.1);
 rimLight.position.set(-4, -1, -6);
 scene.add(rimLight);
 
-const AIRCRAFT = [
-  {
-    name: 'Stealth Fighter',
-    url: 'https://tevy.dev/models/stealth-fighter/v1/lod0.glb'
-  },
-  {
-    name: 'Delta-Wing Fighter',
-    url: 'https://tevy.dev/models/delta-fighter/v1/lod0.glb'
-  }
-];
-
-let currentIndex = 0;
 let currentModel = null;
 let modelScale = 1;
 let tiltX = 0.28;
@@ -293,7 +283,7 @@ function clearModel() {
   currentModel = null;
 }
 
-function prepareModel(model, targetSize = 3.4) {
+function prepareModel(model) {
   const box = new THREE.Box3().setFromObject(model);
   const size = new THREE.Vector3();
   const center = new THREE.Vector3();
@@ -304,10 +294,10 @@ function prepareModel(model, targetSize = 3.4) {
   const largestDimension = Math.max(size.x, size.y, size.z);
 
   if (largestDimension <= 0) {
-    throw new Error('Model has no visible geometry.');
+    throw new Error('The model has no visible geometry.');
   }
 
-  const normalizedScale = targetSize / largestDimension;
+  const normalizedScale = 3.4 / largestDimension;
 
   model.scale.setScalar(normalizedScale);
   model.position.sub(center.clone().multiplyScalar(normalizedScale));
@@ -323,7 +313,7 @@ function prepareModel(model, targetSize = 3.4) {
     materials.forEach(material => {
       if (!material) return;
 
-      material.envMapIntensity = 1.25;
+      material.envMapIntensity = 1.3;
 
       if ('metalness' in material) {
         material.metalness = Math.min(material.metalness, 0.85);
@@ -340,7 +330,7 @@ function prepareModel(model, targetSize = 3.4) {
   return model;
 }
 
-async function loadFromUrl(url, label) {
+async function loadModel(url, label) {
   showMessage(`Loading ${label}…`);
 
   clearModel();
@@ -355,40 +345,14 @@ async function loadFromUrl(url, label) {
     nameElement.textContent = label;
     hideLoader();
 
-  } catch (directError) {
-    console.error('Direct load failed:', directError);
+  } catch (error) {
+    console.error(error);
 
-    const proxyUrl = 'https://api.allorigins.win/raw?url=' + encodeURIComponent(url);
-
-    try {
-      showMessage(`Direct load blocked. Trying CORS proxy for ${label}…`);
-
-      const response = await fetch(proxyUrl);
-
-      if (!response.ok) {
-        throw new Error(`Proxy returned ${response.status}`);
-      }
-
-      const arrayBuffer = await response.arrayBuffer();
-      const gltf = await gltfLoader.parseAsync(arrayBuffer, '');
-      const model = prepareModel(gltf.scene);
-
-      currentModel = model;
-      scene.add(model);
-
-      nameElement.textContent = label;
-      hideLoader();
-
-    } catch (proxyError) {
-      console.error('Proxy load failed:', proxyError);
-
-      showMessage(
-        'Could not load hosted model.\n\n' +
-        'Direct error:\n' + (directError?.message || String(directError)) +
-        '\n\nProxy error:\n' + (proxyError?.message || String(proxyError)) +
-        '\n\nUse “Load Your .glb” to open a downloaded fighter-jet model instead.'
-      );
-    }
+    showMessage(
+      `Could not load ${label}.\n\n` +
+      `Error: ${error?.message || String(error)}\n\n` +
+      'Upload a .glb fighter-jet model instead.'
+    );
   }
 }
 
@@ -411,11 +375,6 @@ function resetView() {
   updateHUD();
 }
 
-function changeAircraft(direction) {
-  currentIndex = (currentIndex + direction + AIRCRAFT.length) % AIRCRAFT.length;
-  loadFromUrl(AIRCRAFT[currentIndex].url, AIRCRAFT[currentIndex].name);
-}
-
 fileInput.addEventListener('change', event => {
   const file = event.target.files?.[0];
 
@@ -424,7 +383,7 @@ fileInput.addEventListener('change', event => {
   const url = URL.createObjectURL(file);
   const name = file.name.replace(/\.(glb|gltf)$/i, '');
 
-  loadFromUrl(url, name);
+  loadModel(url, name);
 });
 
 const video = document.getElementById('v');
@@ -476,8 +435,9 @@ document.getElementById('btn-td').addEventListener('click', () => {
   tiltX = Math.min(1.4, tiltX + 0.25);
 });
 
-document.getElementById('btn-prev').addEventListener('click', () => changeAircraft(-1));
-document.getElementById('btn-next').addEventListener('click', () => changeAircraft(1));
+document.getElementById('btn-test').addEventListener('click', () => {
+  loadModel(TEST_MODEL_URL, 'Test Aircraft');
+});
 
 cameraButton.addEventListener('click', () => {
   cam = !cam;
@@ -598,7 +558,7 @@ function animate() {
 
 updateHUD();
 startCamera();
-loadFromUrl(AIRCRAFT[0].url, AIRCRAFT[0].name);
+loadModel(TEST_MODEL_URL, 'Test Aircraft');
 animate();
 </script>
 </body>
