@@ -94,6 +94,22 @@ HTML = r"""<!DOCTYPE html>
     backdrop-filter: blur(6px);
   }
 
+  #loader {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    color: #e2e8f0;
+    font-size: 14px;
+    text-align: center;
+    background: rgba(2, 6, 12, 0.78);
+    backdrop-filter: blur(8px);
+    white-space: pre-wrap;
+  }
+
   #pad {
     position: relative;
     z-index: 10;
@@ -108,7 +124,7 @@ HTML = r"""<!DOCTYPE html>
     gap: 6px;
   }
 
-  button {
+  button, label {
     flex: 1;
     padding: 10px 2px;
     border: 1px solid rgba(255,255,255,0.35);
@@ -117,19 +133,26 @@ HTML = r"""<!DOCTYPE html>
     font-weight: 600;
     border-radius: 10px;
     font-size: 12px;
+    text-align: center;
     backdrop-filter: blur(6px);
+    cursor: pointer;
   }
 
   button:active {
     transform: scale(0.95);
     background: rgba(255,255,255,0.25);
   }
+
+  #fileInput {
+    display: none;
+  }
 </style>
 
 <script type="importmap">
 {
   "imports": {
-    "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
   }
 }
 </script>
@@ -140,8 +163,10 @@ HTML = r"""<!DOCTYPE html>
   <video id="v" autoplay playsinline muted></video>
   <canvas id="c"></canvas>
 
+  <div id="loader">Upload a fighter-jet .glb model to begin.</div>
+
   <div id="hud">
-    <span id="nm">F-15 Eagle</span>
+    <span id="nm">No aircraft loaded</span>
     <span id="info">Scale: 1.0x</span>
   </div>
 
@@ -165,13 +190,29 @@ HTML = r"""<!DOCTYPE html>
       <button id="btn-canopy">Open Cockpit</button>
       <button id="btn-cam">Cam: Front</button>
     </div>
+
+    <div class="row">
+      <label for="fileInput">Upload Fighter Jet .glb</label>
+      <input id="fileInput" type="file" accept=".glb,.gltf">
+    </div>
   </div>
 </div>
 
 <script type="module">
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const canvas = document.getElementById('c');
+const loaderOverlay = document.getElementById('loader');
+const nameElement = document.getElementById('nm');
+const infoElement = document.getElementById('info');
+const spinButton = document.getElementById('btn-spin');
+const cameraButton = document.getElementById('btn-cam');
+const burnerButton = document.getElementById('btn-burn');
+const canopyButton = document.getElementById('btn-canopy');
+const fileInput = document.getElementById('fileInput');
+
 const renderer = new THREE.WebGLRenderer({
   canvas,
   alpha: true,
@@ -181,426 +222,35 @@ const renderer = new THREE.WebGLRenderer({
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.1;
+renderer.toneMappingExposure = 1.05;
 
 const scene = new THREE.Scene();
+
 const camera = new THREE.PerspectiveCamera(38, 1, 0.05, 200);
-camera.position.set(0, 0.75, 6.0);
+camera.position.set(0, 0.55, 5.5);
 
-scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 1.05));
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 
-const keyLight = new THREE.DirectionalLight(0xffffff, 2.3);
-keyLight.position.set(4, 8, 6);
+const keyLight = new THREE.DirectionalLight(0xffffff, 2.1);
+keyLight.position.set(4, 7, 5);
 scene.add(keyLight);
 
-const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.75);
-fillLight.position.set(-6, 3, 4);
+const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.7);
+fillLight.position.set(-6, 2, 4);
 scene.add(fillLight);
 
-const rimLight = new THREE.DirectionalLight(0x7dd3fc, 1.15);
-rimLight.position.set(-5, -1, -6);
+const rimLight = new THREE.DirectionalLight(0x7dd3fc, 1.1);
+rimLight.position.set(-4, -1, -6);
 scene.add(rimLight);
 
-const hullMaterial = new THREE.MeshStandardMaterial({
-  color: 0x6b7280,
-  metalness: 0.62,
-  roughness: 0.36
-});
-
-const lightGrayMaterial = new THREE.MeshStandardMaterial({
-  color: 0x9ca3af,
-  metalness: 0.55,
-  roughness: 0.42
-});
-
-const darkMaterial = new THREE.MeshStandardMaterial({
-  color: 0x1f2937,
-  metalness: 0.82,
-  roughness: 0.24
-});
-
-const blackMaterial = new THREE.MeshStandardMaterial({
-  color: 0x0b0f19,
-  metalness: 0.9,
-  roughness: 0.18
-});
-
-const glassMaterial = new THREE.MeshPhysicalMaterial({
-  color: 0x0b1220,
-  metalness: 0.92,
-  roughness: 0.05,
-  clearcoat: 1,
-  clearcoatRoughness: 0.03,
-  transparent: true,
-  opacity: 0.8
-});
-
-const nozzleMaterial = new THREE.MeshStandardMaterial({
-  color: 0x374151,
-  metalness: 0.95,
-  roughness: 0.35
-});
-
-const burnerMaterial = new THREE.MeshBasicMaterial({
-  color: 0xff7a18,
-  transparent: true,
-  opacity: 0.0
-});
-
-const cockpitInteriorMaterial = new THREE.MeshStandardMaterial({
-  color: 0x111827,
-  metalness: 0.35,
-  roughness: 0.75
-});
-
-function makeFuselage() {
-  const points = [];
-  const length = 4.1;
-  const steps = 44;
-
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const z = -length * 0.5 + length * t;
-    let radius;
-
-    if (t < 0.16) {
-      const nt = t / 0.16;
-      radius = 0.03 + 0.29 * Math.pow(nt, 0.62);
-    } else if (t < 0.38) {
-      radius = 0.32;
-    } else if (t < 0.72) {
-      const nt = (t - 0.38) / 0.34;
-      radius = 0.32 - 0.05 * nt;
-    } else {
-      const nt = (t - 0.72) / 0.28;
-      radius = 0.27 - 0.16 * Math.pow(nt, 1.5);
-    }
-
-    points.push(new THREE.Vector2(Math.max(radius, 0.012), z));
-  }
-
-  const geometry = new THREE.LatheGeometry(points, 56);
-  geometry.rotateX(Math.PI / 2);
-
-  const fuselage = new THREE.Mesh(geometry, hullMaterial);
-  fuselage.scale.set(1.08, 0.82, 1);
-  return fuselage;
-}
-
-function makeNose() {
-  const nose = new THREE.Mesh(
-    new THREE.ConeGeometry(0.24, 0.85, 36),
-    hullMaterial
-  );
-
-  nose.rotation.x = -Math.PI / 2;
-  nose.scale.set(1.08, 0.82, 1);
-  nose.position.set(0, 0.02, -2.42);
-  return nose;
-}
-
-function makeRadome() {
-  const radome = new THREE.Mesh(
-    new THREE.SphereGeometry(0.155, 28, 20),
-    darkMaterial
-  );
-
-  radome.scale.set(1.05, 0.8, 1.55);
-  radome.position.set(0, 0.02, -2.72);
-  return radome;
-}
-
-function makeCanopy() {
-  const canopyGroup = new THREE.Group();
-
-  const glass = new THREE.Mesh(
-    new THREE.SphereGeometry(0.235, 36, 26),
-    glassMaterial
-  );
-
-  glass.scale.set(0.92, 0.62, 2.15);
-  glass.position.set(0, 0.235, -1.42);
-
-  const frame = new THREE.Mesh(
-    new THREE.TorusGeometry(0.205, 0.028, 12, 42),
-    darkMaterial
-  );
-
-  frame.rotation.x = Math.PI / 2;
-  frame.scale.set(0.95, 2.05, 0.64);
-  frame.position.set(0, 0.225, -1.42);
-
-  const interior = new THREE.Mesh(
-    new THREE.BoxGeometry(0.27, 0.16, 0.72),
-    cockpitInteriorMaterial
-  );
-
-  interior.position.set(0, 0.12, -1.38);
-
-  const seat = new THREE.Mesh(
-    new THREE.BoxGeometry(0.16, 0.24, 0.13),
-    blackMaterial
-  );
-
-  seat.position.set(0, 0.19, -1.24);
-  seat.rotation.x = -0.16;
-
-  canopyGroup.add(glass, frame, interior, seat);
-  return canopyGroup;
-}
-
-function makeWing(side) {
-  const shape = new THREE.Shape();
-
-  shape.moveTo(0, -0.62);
-  shape.lineTo(1.72 * side, -0.17 + 0.52);
-  shape.lineTo(1.72 * side, 0.17 + 0.52);
-  shape.lineTo(0, 0.62);
-  shape.closePath();
-
-  const geometry = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.055,
-    bevelEnabled: true,
-    bevelThickness: 0.02,
-    bevelSize: 0.025,
-    bevelSegments: 3
-  });
-
-  geometry.rotateX(Math.PI / 2);
-
-  const wing = new THREE.Mesh(geometry, hullMaterial);
-  wing.position.set(0, -0.03, 0.32);
-  wing.rotation.z = side * 0.018;
-
-  const leadingEdge = new THREE.Mesh(
-    new THREE.BoxGeometry(1.68, 0.022, 0.05),
-    lightGrayMaterial
-  );
-
-  leadingEdge.position.set(side * 0.86, -0.02, 0.82);
-
-  const flap = new THREE.Mesh(
-    new THREE.BoxGeometry(0.62, 0.035, 0.2),
-    lightGrayMaterial
-  );
-
-  flap.position.set(side * 1.08, -0.025, 0.72);
-
-  const tipLight = new THREE.Mesh(
-    new THREE.SphereGeometry(0.022, 12, 10),
-    new THREE.MeshBasicMaterial({
-      color: side === 1 ? 0x34d399 : 0xff3b30
-    })
-  );
-
-  tipLight.position.set(side * 1.68, -0.02, 0.86);
-
-  return [wing, leadingEdge, flap, tipLight];
-}
-
-function makeTail(side) {
-  const shape = new THREE.Shape();
-
-  shape.moveTo(0, 0);
-  shape.lineTo(0.24, 0.78);
-  shape.lineTo(0.42, 0.78);
-  shape.lineTo(0.56, 0);
-  shape.closePath();
-
-  const geometry = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.028,
-    bevelEnabled: true,
-    bevelThickness: 0.008,
-    bevelSize: 0.012,
-    bevelSegments: 2
-  });
-
-  geometry.rotateY(Math.PI / 2);
-
-  const fin = new THREE.Mesh(geometry, hullMaterial);
-  fin.position.set(side * 0.235, 0.18, 1.52);
-  fin.rotation.z = side * 0.035;
-
-  const rudder = new THREE.Mesh(
-    new THREE.BoxGeometry(0.02, 0.58, 0.13),
-    lightGrayMaterial
-  );
-
-  rudder.position.set(side * 0.255, 0.48, 1.78);
-  rudder.rotation.z = side * 0.035;
-
-  return [fin, rudder];
-}
-
-function makeHorizontalStabilizer(side) {
-  const shape = new THREE.Shape();
-
-  shape.moveTo(0, -0.24);
-  shape.lineTo(0.72 * side, -0.08 + 0.22);
-  shape.lineTo(0.72 * side, 0.08 + 0.22);
-  shape.lineTo(0, 0.24);
-  shape.closePath();
-
-  const geometry = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.03,
-    bevelEnabled: true,
-    bevelThickness: 0.008,
-    bevelSize: 0.012,
-    bevelSegments: 2
-  });
-
-  geometry.rotateX(Math.PI / 2);
-
-  const stabilizer = new THREE.Mesh(geometry, hullMaterial);
-  stabilizer.position.set(0, 0.02, 1.48);
-  return stabilizer;
-}
-
-function makeIntake(side) {
-  const group = new THREE.Group();
-
-  const intake = new THREE.Mesh(
-    new THREE.BoxGeometry(0.25, 0.31, 0.75),
-    blackMaterial
-  );
-
-  intake.position.set(side * 0.37, -0.05, -0.72);
-  intake.rotation.y = side * 0.09;
-
-  const lip = new THREE.Mesh(
-    new THREE.BoxGeometry(0.28, 0.34, 0.035),
-    lightGrayMaterial
-  );
-
-  lip.position.set(side * 0.37, -0.05, -1.09);
-  lip.rotation.y = side * 0.09;
-
-  const duct = new THREE.Mesh(
-    new THREE.BoxGeometry(0.2, 0.24, 0.75),
-    hullMaterial
-  );
-
-  duct.position.set(side * 0.3, -0.03, -0.25);
-
-  group.add(intake, lip, duct);
-  return group;
-}
-
-function makeEngine(side) {
-  const group = new THREE.Group();
-
-  const nacelle = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.185, 0.165, 1.35, 32),
-    hullMaterial
-  );
-
-  nacelle.rotation.x = Math.PI / 2;
-  nacelle.position.set(side * 0.31, -0.03, 0.75);
-
-  const nozzleOuter = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.165, 0.135, 0.36, 32, 1, true),
-    nozzleMaterial
-  );
-
-  nozzleOuter.rotation.x = Math.PI / 2;
-  nozzleOuter.position.set(side * 0.31, -0.03, 1.56);
-
-  const nozzleInner = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.12, 0.09, 0.3, 28, 1, true),
-    blackMaterial
-  );
-
-  nozzleInner.rotation.x = Math.PI / 2;
-  nozzleInner.position.set(side * 0.31, -0.03, 1.6);
-
-  const flame = new THREE.Mesh(
-    new THREE.ConeGeometry(0.105, 0.95, 26, 1, true),
-    burnerMaterial
-  );
-
-  flame.rotation.x = -Math.PI / 2;
-  flame.position.set(side * 0.31, -0.03, 2.18);
-
-  const shockDiamond = new THREE.Mesh(
-    new THREE.ConeGeometry(0.055, 0.35, 18),
-    burnerMaterial
-  );
-
-  shockDiamond.rotation.x = -Math.PI / 2;
-  shockDiamond.position.set(side * 0.31, -0.03, 2.55);
-
-  group.add(nacelle, nozzleOuter, nozzleInner, flame, shockDiamond);
-  return group;
-}
-
-function makePitotAndAntennas() {
-  const group = new THREE.Group();
-
-  const pitot = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.008, 0.008, 0.24, 10),
-    blackMaterial
-  );
-
-  pitot.rotation.x = Math.PI / 2;
-  pitot.position.set(0, 0.04, -2.92);
-
-  const upperAntenna = new THREE.Mesh(
-    new THREE.BoxGeometry(0.014, 0.1, 0.06),
-    blackMaterial
-  );
-
-  upperAntenna.position.set(0, 0.29, 0.55);
-
-  const lowerAntenna = new THREE.Mesh(
-    new THREE.BoxGeometry(0.014, 0.08, 0.05),
-    blackMaterial
-  );
-
-  lowerAntenna.position.set(0, -0.22, 0.75);
-
-  group.add(pitot, upperAntenna, lowerAntenna);
-  return group;
-}
-
-function buildF15() {
-  const jet = new THREE.Group();
-
-  jet.add(makeFuselage());
-  jet.add(makeNose());
-  jet.add(makeRadome());
-
-  const canopy = makeCanopy();
-  jet.add(canopy);
-
-  jet.add(...makeWing(1));
-  jet.add(...makeWing(-1));
-
-  jet.add(...makeTail(1));
-  jet.add(...makeTail(-1));
-
-  jet.add(makeHorizontalStabilizer(1));
-  jet.add(makeHorizontalStabilizer(-1));
-
-  jet.add(makeIntake(1));
-  jet.add(makeIntake(-1));
-
-  jet.add(makeEngine(1));
-  jet.add(makeEngine(-1));
-
-  jet.add(makePitotAndAntennas());
-
-  jet.userData.canopy = canopy;
-  jet.userData.burnerMaterial = burnerMaterial;
-
-  jet.position.y = 0.3;
-  return jet;
-}
-
-const f15 = buildF15();
-scene.add(f15);
-
-let afterburnerOn = false;
+let currentModel = null;
+let currentMixer = null;
+let currentAnimations = [];
+let canopyAction = null;
 let canopyOpen = false;
+let afterburnerOn = false;
+
 let modelScale = 1;
 let tiltX = 0.28;
 let yawY = 0.35;
@@ -608,10 +258,331 @@ let autoSpin = true;
 let cam = true;
 let stream = null;
 
+const gltfLoader = new GLTFLoader();
+
+function showMessage(message) {
+  loaderOverlay.style.display = 'flex';
+  loaderOverlay.textContent = message;
+}
+
+function hideLoader() {
+  loaderOverlay.style.display = 'none';
+}
+
+function clearModel() {
+  if (currentMixer) {
+    currentMixer.stopAllAction();
+    currentMixer.uncacheRoot(currentModel);
+    currentMixer = null;
+  }
+
+  if (!currentModel) return;
+
+  scene.remove(currentModel);
+
+  currentModel.traverse(child => {
+    if (child.isMesh) {
+      child.geometry?.dispose();
+
+      const materials = Array.isArray(child.material)
+        ? child.material
+        : [child.material];
+
+      materials.forEach(material => material?.dispose());
+    }
+  });
+
+  currentModel = null;
+  currentAnimations = [];
+  canopyAction = null;
+  canopyOpen = false;
+  afterburnerOn = false;
+
+  burnerButton.textContent = 'Afterburner: OFF';
+  canopyButton.textContent = 'Open Cockpit';
+}
+
+function prepareModel(model, animations) {
+  const box = new THREE.Box3().setFromObject(model);
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+
+  box.getSize(size);
+  box.getCenter(center);
+
+  const largestDimension = Math.max(size.x, size.y, size.z);
+
+  if (largestDimension <= 0) {
+    throw new Error('The uploaded model has no visible geometry.');
+  }
+
+  const normalizedScale = 3.4 / largestDimension;
+
+  model.scale.setScalar(normalizedScale);
+  model.position.sub(center.clone().multiplyScalar(normalizedScale));
+  model.position.y += 0.25;
+
+  model.traverse(child => {
+    if (!child.isMesh) return;
+
+    const materials = Array.isArray(child.material)
+      ? child.material
+      : [child.material];
+
+    materials.forEach(material => {
+      if (!material) return;
+
+      material.envMapIntensity = 1.3;
+
+      if ('emissive' in material) {
+        material.userData.originalEmissive =
+          material.emissive.clone();
+        material.userData.originalEmissiveIntensity =
+          material.emissiveIntensity ?? 1;
+      }
+
+      if ('metalness' in material) {
+        material.metalness = Math.min(material.metalness, 0.85);
+      }
+
+      if ('roughness' in material) {
+        material.roughness = Math.max(material.roughness, 0.28);
+      }
+
+      material.needsUpdate = true;
+    });
+  });
+
+  return model;
+}
+
+function isEnginePart(object) {
+  const name = (object.name || '').toLowerCase();
+  const materialNames = [];
+
+  if (object.isMesh) {
+    const materials = Array.isArray(object.material)
+      ? object.material
+      : [object.material];
+
+    materials.forEach(material => {
+      if (material?.name) {
+        materialNames.push(material.name.toLowerCase());
+      }
+    });
+  }
+
+  const keywords = [
+    'afterburner',
+    'after burner',
+    'exhaust',
+    'nozzle',
+    'engine',
+    'flame',
+    'thruster',
+    'jet'
+  ];
+
+  return keywords.some(keyword =>
+    name.includes(keyword) ||
+    materialNames.some(materialName => materialName.includes(keyword))
+  );
+}
+
+function setAfterburner(enabled) {
+  if (!currentModel) {
+    showMessage('Upload an aircraft model first.');
+    return;
+  }
+
+  let changed = 0;
+
+  currentModel.traverse(object => {
+    if (!object.isMesh || !isEnginePart(object)) return;
+
+    const materials = Array.isArray(object.material)
+      ? object.material
+      : [object.material];
+
+    materials.forEach(material => {
+      if (!material || !('emissive' in material)) return;
+
+      if (enabled) {
+        material.emissive.setHex(0xff6a00);
+        material.emissiveIntensity = 3.2;
+      } else {
+        material.emissive.copy(
+          material.userData.originalEmissive || new THREE.Color(0x000000)
+        );
+
+        material.emissiveIntensity =
+          material.userData.originalEmissiveIntensity ?? 1;
+      }
+
+      material.needsUpdate = true;
+      changed++;
+    });
+  });
+
+  if (changed === 0) {
+    showMessage(
+      'Afterburner is not available for this model.\n\n' +
+      'The .glb needs engine, nozzle, exhaust, flame, or afterburner parts with emissive materials.'
+    );
+
+    afterburnerOn = false;
+    burnerButton.textContent = 'Afterburner: OFF';
+    return;
+  }
+
+  afterburnerOn = enabled;
+  burnerButton.textContent = enabled
+    ? 'Afterburner: ON'
+    : 'Afterburner: OFF';
+
+  hideLoader();
+}
+
+function findCanopyAnimation(animations) {
+  const keywords = [
+    'canopy',
+    'cockpit',
+    'open',
+    'close',
+    'hatch',
+    'door'
+  ];
+
+  return animations.find(clip => {
+    const name = (clip.name || '').toLowerCase();
+    return keywords.some(keyword => name.includes(keyword));
+  });
+}
+
+function findCanopyMorphTarget(model) {
+  let target = null;
+
+  model.traverse(object => {
+    if (target || !object.isMesh) return;
+
+    const dictionary = object.morphTargetDictionary;
+
+    if (!dictionary) return;
+
+    const match = Object.entries(dictionary).find(([name]) => {
+      const lower = name.toLowerCase();
+
+      return (
+        lower.includes('canopy') ||
+        lower.includes('cockpit') ||
+        lower.includes('open')
+      );
+    });
+
+    if (match) {
+      target = {
+        mesh: object,
+        index: match[1],
+        name: match[0]
+      };
+    }
+  });
+
+  return target;
+}
+
+function toggleCanopy() {
+  if (!currentModel) {
+    showMessage('Upload an aircraft model first.');
+    return;
+  }
+
+  if (canopyAction) {
+    if (canopyOpen) {
+      canopyAction.timeScale = -1;
+      canopyAction.play();
+      canopyOpen = false;
+      canopyButton.textContent = 'Open Cockpit';
+    } else {
+      canopyAction.timeScale = 1;
+      canopyAction.play();
+      canopyOpen = true;
+      canopyButton.textContent = 'Close Cockpit';
+    }
+
+    hideLoader();
+    return;
+  }
+
+  const morph = findCanopyMorphTarget(currentModel);
+
+  if (morph) {
+    const influences = morph.mesh.morphTargetInfluences;
+
+    if (influences) {
+      influences[morph.index] = canopyOpen ? 0 : 1;
+      canopyOpen = !canopyOpen;
+
+      canopyButton.textContent = canopyOpen
+        ? 'Close Cockpit'
+        : 'Open Cockpit';
+
+      hideLoader();
+      return;
+    }
+  }
+
+  showMessage(
+    'Cockpit opening is not available for this model.\n\n' +
+    'The .glb needs either:\n' +
+    '• An animation named canopy, cockpit, open, close, hatch, or door\n' +
+    '• A morph target named canopy, cockpit, or open'
+  );
+}
+
+async function loadModel(url, label) {
+  showMessage(`Loading ${label}…`);
+
+  clearModel();
+
+  try {
+    const gltf = await gltfLoader.loadAsync(url);
+    const model = prepareModel(gltf.scene, gltf.animations);
+
+    currentModel = model;
+    currentAnimations = gltf.animations || [];
+
+    if (currentAnimations.length > 0) {
+      currentMixer = new THREE.AnimationMixer(model);
+
+      const foundCanopyAnimation = findCanopyAnimation(currentAnimations);
+
+      if (foundCanopyAnimation) {
+        canopyAction = currentMixer.clipAction(foundCanopyAnimation);
+        canopyAction.clampWhenFinished = true;
+        canopyAction.loop = THREE.LoopOnce;
+      }
+    }
+
+    scene.add(model);
+    nameElement.textContent = label;
+    hideLoader();
+
+  } catch (error) {
+    console.error(error);
+
+    showMessage(
+      `Could not load ${label}.\n\n` +
+      `Error: ${error?.message || String(error)}\n\n` +
+      'Use a valid .glb file with embedded textures.'
+    );
+  }
+}
+
 function updateHUD() {
-  document.getElementById('info').textContent = `Scale: ${modelScale.toFixed(1)}x`;
-  document.getElementById('btn-spin').textContent = autoSpin ? 'Spin: ON' : 'Spin: OFF';
-  document.getElementById('btn-cam').textContent = cam ? 'Cam: Front' : 'Cam: Rear';
+  infoElement.textContent = `Scale: ${modelScale.toFixed(1)}x`;
+  spinButton.textContent = autoSpin ? 'Spin: ON' : 'Spin: OFF';
+  cameraButton.textContent = cam ? 'Cam: Front' : 'Cam: Rear';
 }
 
 function setScale(value) {
@@ -627,28 +598,16 @@ function resetView() {
   updateHUD();
 }
 
-function toggleAfterburner() {
-  afterburnerOn = !afterburnerOn;
+fileInput.addEventListener('change', event => {
+  const file = event.target.files?.[0];
 
-  burnerMaterial.opacity = afterburnerOn ? 0.88 : 0.0;
+  if (!file) return;
 
-  document.getElementById('btn-burn').textContent = afterburnerOn
-    ? 'Afterburner: ON'
-    : 'Afterburner: OFF';
-}
+  const url = URL.createObjectURL(file);
+  const name = file.name.replace(/\.(glb|gltf)$/i, '');
 
-function toggleCanopy() {
-  canopyOpen = !canopyOpen;
-
-  const canopy = f15.userData.canopy;
-
-  canopy.rotation.x = canopyOpen ? -0.82 : 0;
-  canopy.position.z = canopyOpen ? 0.22 : 0;
-
-  document.getElementById('btn-canopy').textContent = canopyOpen
-    ? 'Close Cockpit'
-    : 'Open Cockpit';
-}
+  loadModel(url, name);
+});
 
 const video = document.getElementById('v');
 
@@ -674,7 +633,7 @@ function startCamera() {
 document.getElementById('btn-dec').addEventListener('click', () => setScale(modelScale - 0.18));
 document.getElementById('btn-inc').addEventListener('click', () => setScale(modelScale + 0.18));
 
-document.getElementById('btn-spin').addEventListener('click', () => {
+spinButton.addEventListener('click', () => {
   autoSpin = !autoSpin;
   updateHUD();
 });
@@ -699,10 +658,13 @@ document.getElementById('btn-td').addEventListener('click', () => {
   tiltX = Math.min(1.4, tiltX + 0.25);
 });
 
-document.getElementById('btn-burn').addEventListener('click', toggleAfterburner);
-document.getElementById('btn-canopy').addEventListener('click', toggleCanopy);
+burnerButton.addEventListener('click', () => {
+  setAfterburner(!afterburnerOn);
+});
 
-document.getElementById('btn-cam').addEventListener('click', () => {
+canopyButton.addEventListener('click', toggleCanopy);
+
+cameraButton.addEventListener('click', () => {
   cam = !cam;
   startCamera();
   updateHUD();
@@ -807,16 +769,17 @@ function animate() {
     camera.updateProjectionMatrix();
   }
 
+  if (currentMixer) {
+    currentMixer.update(0.016);
+  }
+
   if (autoSpin && !dragging) {
     yawY += 0.008;
   }
 
-  f15.rotation.set(tiltX, yawY, 0);
-  f15.scale.setScalar(modelScale);
-
-  if (afterburnerOn) {
-    const pulse = 0.8 + Math.sin(Date.now() * 0.025) * 0.2;
-    burnerMaterial.opacity = 0.72 + pulse * 0.16;
+  if (currentModel) {
+    currentModel.rotation.set(tiltX, yawY, 0);
+    currentModel.scale.setScalar(modelScale);
   }
 
   renderer.render(scene, camera);
