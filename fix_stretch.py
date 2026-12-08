@@ -163,10 +163,10 @@ HTML = r"""<!DOCTYPE html>
   <video id="v" autoplay playsinline muted></video>
   <canvas id="c"></canvas>
 
-  <div id="loader">Loading 3D aircraft…</div>
+  <div id="loader">Upload a fighter-jet .glb model to begin.</div>
 
   <div id="hud">
-    <span id="nm">Aircraft</span>
+    <span id="nm">No aircraft loaded</span>
     <span id="info">Scale: 1.0x</span>
   </div>
 
@@ -186,7 +186,8 @@ HTML = r"""<!DOCTYPE html>
     </div>
 
     <div class="row">
-      <button id="btn-test">Load Test Aircraft</button>
+      <button id="btn-burn">Afterburner: OFF</button>
+      <button id="btn-canopy">Open Cockpit</button>
       <button id="btn-cam">Cam: Front</button>
     </div>
 
@@ -208,10 +209,9 @@ const nameElement = document.getElementById('nm');
 const infoElement = document.getElementById('info');
 const spinButton = document.getElementById('btn-spin');
 const cameraButton = document.getElementById('btn-cam');
+const burnerButton = document.getElementById('btn-burn');
+const canopyButton = document.getElementById('btn-canopy');
 const fileInput = document.getElementById('fileInput');
-
-const TEST_MODEL_URL =
-  'https://raw.githubusercontent.com/visgl/deck.gl-data/master/examples/scenegraph-layer/airplane.glb';
 
 const renderer = new THREE.WebGLRenderer({
   canvas,
@@ -245,6 +245,12 @@ rimLight.position.set(-4, -1, -6);
 scene.add(rimLight);
 
 let currentModel = null;
+let currentMixer = null;
+let currentAnimations = [];
+let canopyAction = null;
+let canopyOpen = false;
+let afterburnerOn = false;
+
 let modelScale = 1;
 let tiltX = 0.28;
 let yawY = 0.35;
@@ -264,6 +270,12 @@ function hideLoader() {
 }
 
 function clearModel() {
+  if (currentMixer) {
+    currentMixer.stopAllAction();
+    currentMixer.uncacheRoot(currentModel);
+    currentMixer = null;
+  }
+
   if (!currentModel) return;
 
   scene.remove(currentModel);
@@ -281,9 +293,16 @@ function clearModel() {
   });
 
   currentModel = null;
+  currentAnimations = [];
+  canopyAction = null;
+  canopyOpen = false;
+  afterburnerOn = false;
+
+  burnerButton.textContent = 'Afterburner: OFF';
+  canopyButton.textContent = 'Open Cockpit';
 }
 
-function prepareModel(model) {
+function prepareModel(model, animations) {
   const box = new THREE.Box3().setFromObject(model);
   const size = new THREE.Vector3();
   const center = new THREE.Vector3();
@@ -294,7 +313,7 @@ function prepareModel(model) {
   const largestDimension = Math.max(size.x, size.y, size.z);
 
   if (largestDimension <= 0) {
-    throw new Error('The model has no visible geometry.');
+    throw new Error('The uploaded model has no visible geometry.');
   }
 
   const normalizedScale = 3.4 / largestDimension;
@@ -315,6 +334,13 @@ function prepareModel(model) {
 
       material.envMapIntensity = 1.3;
 
+      if ('emissive' in material) {
+        material.userData.originalEmissive =
+          material.emissive.clone();
+        material.userData.originalEmissiveIntensity =
+          material.emissiveIntensity ?? 1;
+      }
+
       if ('metalness' in material) {
         material.metalness = Math.min(material.metalness, 0.85);
       }
@@ -330,6 +356,190 @@ function prepareModel(model) {
   return model;
 }
 
+function isEnginePart(object) {
+  const name = (object.name || '').toLowerCase();
+  const materialNames = [];
+
+  if (object.isMesh) {
+    const materials = Array.isArray(object.material)
+      ? object.material
+      : [object.material];
+
+    materials.forEach(material => {
+      if (material?.name) {
+        materialNames.push(material.name.toLowerCase());
+      }
+    });
+  }
+
+  const keywords = [
+    'afterburner',
+    'after burner',
+    'exhaust',
+    'nozzle',
+    'engine',
+    'flame',
+    'thruster',
+    'jet'
+  ];
+
+  return keywords.some(keyword =>
+    name.includes(keyword) ||
+    materialNames.some(materialName => materialName.includes(keyword))
+  );
+}
+
+function setAfterburner(enabled) {
+  if (!currentModel) {
+    showMessage('Upload an aircraft model first.');
+    return;
+  }
+
+  let changed = 0;
+
+  currentModel.traverse(object => {
+    if (!object.isMesh || !isEnginePart(object)) return;
+
+    const materials = Array.isArray(object.material)
+      ? object.material
+      : [object.material];
+
+    materials.forEach(material => {
+      if (!material || !('emissive' in material)) return;
+
+      if (enabled) {
+        material.emissive.setHex(0xff6a00);
+        material.emissiveIntensity = 3.2;
+      } else {
+        material.emissive.copy(
+          material.userData.originalEmissive || new THREE.Color(0x000000)
+        );
+
+        material.emissiveIntensity =
+          material.userData.originalEmissiveIntensity ?? 1;
+      }
+
+      material.needsUpdate = true;
+      changed++;
+    });
+  });
+
+  if (changed === 0) {
+    showMessage(
+      'Afterburner is not available for this model.\n\n' +
+      'The .glb needs engine, nozzle, exhaust, flame, or afterburner parts with emissive materials.'
+    );
+
+    afterburnerOn = false;
+    burnerButton.textContent = 'Afterburner: OFF';
+    return;
+  }
+
+  afterburnerOn = enabled;
+  burnerButton.textContent = enabled
+    ? 'Afterburner: ON'
+    : 'Afterburner: OFF';
+
+  hideLoader();
+}
+
+function findCanopyAnimation(animations) {
+  const keywords = [
+    'canopy',
+    'cockpit',
+    'open',
+    'close',
+    'hatch',
+    'door'
+  ];
+
+  return animations.find(clip => {
+    const name = (clip.name || '').toLowerCase();
+    return keywords.some(keyword => name.includes(keyword));
+  });
+}
+
+function findCanopyMorphTarget(model) {
+  let target = null;
+
+  model.traverse(object => {
+    if (target || !object.isMesh) return;
+
+    const dictionary = object.morphTargetDictionary;
+
+    if (!dictionary) return;
+
+    const match = Object.entries(dictionary).find(([name]) => {
+      const lower = name.toLowerCase();
+
+      return (
+        lower.includes('canopy') ||
+        lower.includes('cockpit') ||
+        lower.includes('open')
+      );
+    });
+
+    if (match) {
+      target = {
+        mesh: object,
+        index: match[1],
+        name: match[0]
+      };
+    }
+  });
+
+  return target;
+}
+
+function toggleCanopy() {
+  if (!currentModel) {
+    showMessage('Upload an aircraft model first.');
+    return;
+  }
+
+  if (canopyAction) {
+    if (canopyOpen) {
+      canopyAction.timeScale = -1;
+      canopyAction.play();
+      canopyOpen = false;
+      canopyButton.textContent = 'Open Cockpit';
+    } else {
+      canopyAction.timeScale = 1;
+      canopyAction.play();
+      canopyOpen = true;
+      canopyButton.textContent = 'Close Cockpit';
+    }
+
+    hideLoader();
+    return;
+  }
+
+  const morph = findCanopyMorphTarget(currentModel);
+
+  if (morph) {
+    const influences = morph.mesh.morphTargetInfluences;
+
+    if (influences) {
+      influences[morph.index] = canopyOpen ? 0 : 1;
+      canopyOpen = !canopyOpen;
+
+      canopyButton.textContent = canopyOpen
+        ? 'Close Cockpit'
+        : 'Open Cockpit';
+
+      hideLoader();
+      return;
+    }
+  }
+
+  showMessage(
+    'Cockpit opening is not available for this model.\n\n' +
+    'The .glb needs either:\n' +
+    '• An animation named canopy, cockpit, open, close, hatch, or door\n' +
+    '• A morph target named canopy, cockpit, or open'
+  );
+}
+
 async function loadModel(url, label) {
   showMessage(`Loading ${label}…`);
 
@@ -337,11 +547,24 @@ async function loadModel(url, label) {
 
   try {
     const gltf = await gltfLoader.loadAsync(url);
-    const model = prepareModel(gltf.scene);
+    const model = prepareModel(gltf.scene, gltf.animations);
 
     currentModel = model;
-    scene.add(model);
+    currentAnimations = gltf.animations || [];
 
+    if (currentAnimations.length > 0) {
+      currentMixer = new THREE.AnimationMixer(model);
+
+      const foundCanopyAnimation = findCanopyAnimation(currentAnimations);
+
+      if (foundCanopyAnimation) {
+        canopyAction = currentMixer.clipAction(foundCanopyAnimation);
+        canopyAction.clampWhenFinished = true;
+        canopyAction.loop = THREE.LoopOnce;
+      }
+    }
+
+    scene.add(model);
     nameElement.textContent = label;
     hideLoader();
 
@@ -351,7 +574,7 @@ async function loadModel(url, label) {
     showMessage(
       `Could not load ${label}.\n\n` +
       `Error: ${error?.message || String(error)}\n\n` +
-      'Upload a .glb fighter-jet model instead.'
+      'Use a valid .glb file with embedded textures.'
     );
   }
 }
@@ -435,9 +658,11 @@ document.getElementById('btn-td').addEventListener('click', () => {
   tiltX = Math.min(1.4, tiltX + 0.25);
 });
 
-document.getElementById('btn-test').addEventListener('click', () => {
-  loadModel(TEST_MODEL_URL, 'Test Aircraft');
+burnerButton.addEventListener('click', () => {
+  setAfterburner(!afterburnerOn);
 });
+
+canopyButton.addEventListener('click', toggleCanopy);
 
 cameraButton.addEventListener('click', () => {
   cam = !cam;
@@ -544,6 +769,10 @@ function animate() {
     camera.updateProjectionMatrix();
   }
 
+  if (currentMixer) {
+    currentMixer.update(0.016);
+  }
+
   if (autoSpin && !dragging) {
     yawY += 0.008;
   }
@@ -558,7 +787,6 @@ function animate() {
 
 updateHUD();
 startCamera();
-loadModel(TEST_MODEL_URL, 'Test Aircraft');
 animate();
 </script>
 </body>
